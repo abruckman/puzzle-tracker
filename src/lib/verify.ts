@@ -77,11 +77,18 @@ function normalizeDate(raw: string, format: VerifyConfig["dateFormat"]): string 
   return `${yr}-${mo.padStart(2, "0")}-${da.padStart(2, "0")}`;
 }
 
+// Uses Pacific time explicitly rather than the server's local clock — on
+// Vercel that's UTC, which would roll "today" over hours before puzzles
+// (released on Pacific midnight) actually reset.
 export function todayISO(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
-    d.getDate()
-  ).padStart(2, "0")}`;
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Los_Angeles",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
 export function parseResultText(

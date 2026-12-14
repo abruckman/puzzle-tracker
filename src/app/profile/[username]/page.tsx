@@ -45,9 +45,12 @@ export default async function ProfilePage({
                     </div>
                     {g.best && (
                       <div className="text-right">
-                        <p className="font-mono text-sm text-good">{g.best.display}</p>
+                        <p className="whitespace-pre-wrap font-mono text-sm text-good">
+                          {g.best.display}
+                        </p>
                         <p className="text-[11px] text-subtext">
-                          best{g.best.times > 1 ? ` · x${g.best.times}` : ""}
+                          {g.best.ranked ? "best" : "latest"}
+                          {g.best.ranked && g.best.times > 1 ? ` · x${g.best.times}` : ""}
                         </p>
                       </div>
                     )}

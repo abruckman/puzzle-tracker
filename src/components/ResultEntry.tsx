@@ -51,7 +51,7 @@ export default function ResultEntry({
           {entry.isMe ? "You" : entry.displayName}
         </span>
         <span
-          className={`font-mono text-sm ${
+          className={`whitespace-pre-wrap text-right font-mono text-sm ${
             entry.success === false ? "text-red-400" : "text-good"
           }`}
         >

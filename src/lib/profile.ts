@@ -6,7 +6,11 @@ export type ProfileData = {
   games: {
     puzzle: { id: string; name: string; emoji: string; color: string; slug: string };
     completions: number;
-    best: { display: string; times: number } | null;
+    // `ranked` is true when `display` reflects an actual best score (lowest
+    // scoreValue across all results). When the puzzle has no parseable
+    // score, `display` falls back to the most recent result's full text
+    // instead of showing nothing.
+    best: { display: string; times: number; ranked: boolean } | null;
   }[];
 } | { error: string; status: number };
 
@@ -33,7 +37,7 @@ export async function getProfileData(viewerId: string, username: string): Promis
   const games = await Promise.all(
     groups.map(async (g) => {
       const puzzle = puzzleById.get(g.puzzleId)!;
-      let best: { display: string; times: number } | null = null;
+      let best: { display: string; times: number; ranked: boolean } | null = null;
       if (g._min.scoreValue != null) {
         const [times, sample] = await Promise.all([
           prisma.result.count({
@@ -44,7 +48,15 @@ export async function getProfileData(viewerId: string, username: string): Promis
             orderBy: { createdAt: "desc" },
           }),
         ]);
-        if (sample) best = { display: sample.display, times };
+        if (sample) best = { display: sample.display, times, ranked: true };
+      } else {
+        // No parseable score for this puzzle — show the most recent result's
+        // full text instead of nothing.
+        const latest = await prisma.result.findFirst({
+          where: { userId: target.id, puzzleId: g.puzzleId },
+          orderBy: { createdAt: "desc" },
+        });
+        if (latest) best = { display: latest.display, times: 1, ranked: false };
       }
       return {
         puzzle: {

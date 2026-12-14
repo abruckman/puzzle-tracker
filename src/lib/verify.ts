@@ -89,17 +89,21 @@ export function parseResultText(
   rawText: string,
   todayIso: string
 ): ParsedResult {
-  const firstLine = rawText.trim().split("\n")[0]?.slice(0, 120) ?? "";
+  // Fallback display when there's no score to format nicely: the whole
+  // pasted text (not just its first line), so multi-line share grids
+  // (e.g. Krillion's number + score + emoji grid) aren't cut down to just
+  // a title line.
+  const fullText = rawText.trim().slice(0, 300);
 
   if (!configJson) {
-    return { matched: true, display: firstLine, success: null, scoreValue: null, dateOk: null };
+    return { matched: true, display: fullText, success: null, scoreValue: null, dateOk: null };
   }
 
   let config: VerifyConfig;
   try {
     config = JSON.parse(configJson);
   } catch {
-    return { matched: true, display: firstLine, success: null, scoreValue: null, dateOk: null };
+    return { matched: true, display: fullText, success: null, scoreValue: null, dateOk: null };
   }
 
   let match: RegExpMatchArray | null;
@@ -110,7 +114,7 @@ export function parseResultText(
   }
 
   if (!match || !match.groups) {
-    return { matched: false, display: firstLine, success: null, scoreValue: null, dateOk: null };
+    return { matched: false, display: fullText, success: null, scoreValue: null, dateOk: null };
   }
 
   let dateOk: boolean | null = null;
@@ -134,7 +138,9 @@ export function parseResultText(
 
   let success: boolean | null = null;
   let scoreValue: number | null = null;
-  let display = firstLine;
+  // `display` always shows the full pasted text — score parsing below only
+  // drives ranking/verification, it never collapses what's shown.
+  const display = fullText;
 
   if (config.scoreGroup) {
     const raw = match.groups[config.scoreGroup];
@@ -142,7 +148,6 @@ export function parseResultText(
       if (config.failToken && raw.trim().toUpperCase() === config.failToken.toUpperCase()) {
         success = false;
         scoreValue = (config.maxScore ?? 6) + 1;
-        display = `${config.failToken}/${config.maxScore ?? "?"}`;
       } else {
         const n = parseInt(raw, 10);
         success = true;
@@ -151,7 +156,6 @@ export function parseResultText(
             ? config.maxScore - n
             : n
           : null;
-        display = `${raw}/${config.maxScore ?? "?"}`;
       }
     }
   }

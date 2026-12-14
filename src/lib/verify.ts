@@ -12,11 +12,16 @@ export type VerifyConfig = {
   epochNumber?: number;
   // Named capture group holding a literal date instead of a number.
   dateGroup?: string;
-  dateFormat?: "YYYY-MM-DD" | "M/D/YYYY";
+  // "Month D" is a bare "December 13" with no year — matched against
+  // today's month/day only.
+  dateFormat?: "YYYY-MM-DD" | "M/D/YYYY" | "Month D";
   // Named capture group holding the score, e.g. "4" or "X".
   scoreGroup?: string;
   maxScore?: number;
   failToken?: string;
+  // Set true for point scores where higher is better (e.g. "940/1000"),
+  // as opposed to the default attempt-count convention (lower is better).
+  higherIsBetter?: boolean;
 };
 
 export type ParsedResult = {
@@ -34,8 +39,32 @@ function toUtcDays(iso: string): number {
   return Date.UTC(y, (m ?? 1) - 1, d ?? 1) / 86_400_000;
 }
 
+const MONTH_NAMES = [
+  "january",
+  "february",
+  "march",
+  "april",
+  "may",
+  "june",
+  "july",
+  "august",
+  "september",
+  "october",
+  "november",
+  "december",
+];
+
+// Returns "MM-DD" (no year) for "Month D" input, or a full "YYYY-MM-DD"
+// for the other formats.
 function normalizeDate(raw: string, format: VerifyConfig["dateFormat"]): string | null {
   const trimmed = raw.trim();
+  if (format === "Month D") {
+    const m = trimmed.match(/^([A-Za-z]+)\s+(\d{1,2})$/);
+    if (!m) return null;
+    const monthIndex = MONTH_NAMES.indexOf(m[1].toLowerCase());
+    if (monthIndex === -1) return null;
+    return `${String(monthIndex + 1).padStart(2, "0")}-${m[2].padStart(2, "0")}`;
+  }
   if (format === "M/D/YYYY") {
     const m = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
     if (!m) return null;
@@ -97,7 +126,8 @@ export function parseResultText(
     const raw = match.groups[config.dateGroup];
     if (raw) {
       const normalized = normalizeDate(raw, config.dateFormat ?? "YYYY-MM-DD");
-      dateOk = normalized === todayIso;
+      dateOk =
+        config.dateFormat === "Month D" ? normalized === todayIso.slice(5) : normalized === todayIso;
       parsedLabel = raw;
     }
   }
@@ -116,7 +146,11 @@ export function parseResultText(
       } else {
         const n = parseInt(raw, 10);
         success = true;
-        scoreValue = Number.isFinite(n) ? n : null;
+        scoreValue = Number.isFinite(n)
+          ? config.higherIsBetter && config.maxScore != null
+            ? config.maxScore - n
+            : n
+          : null;
         display = `${raw}/${config.maxScore ?? "?"}`;
       }
     }

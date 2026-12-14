@@ -59,6 +59,7 @@ export async function POST(req: Request) {
       scoreGroup: body?.scoreGroup || undefined,
       maxScore: body?.maxScore ? Number(body.maxScore) : undefined,
       failToken: body?.failToken || undefined,
+      higherIsBetter: !!body?.higherIsBetter,
     };
     try {
       new RegExp(cfg.regex);

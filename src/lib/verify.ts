@@ -1,0 +1,126 @@
+// Per-puzzle result verification. Each Puzzle DB object may carry a JSON
+// VerifyConfig describing how to pull a puzzle number/date and a score out
+// of pasted share-text, so new puzzles can be verified without code changes.
+// Puzzles with no config are stored as-is, unverified.
+
+export type VerifyConfig = {
+  regex: string;
+  flags?: string;
+  // Named capture group holding a sequential puzzle number (commas allowed).
+  numberGroup?: string;
+  epochDate?: string; // YYYY-MM-DD release date of `epochNumber`
+  epochNumber?: number;
+  // Named capture group holding a literal date instead of a number.
+  dateGroup?: string;
+  dateFormat?: "YYYY-MM-DD" | "M/D/YYYY";
+  // Named capture group holding the score, e.g. "4" or "X".
+  scoreGroup?: string;
+  maxScore?: number;
+  failToken?: string;
+};
+
+export type ParsedResult = {
+  matched: boolean;
+  display: string;
+  success: boolean | null;
+  scoreValue: number | null;
+  /** null = puzzle has no date check configured */
+  dateOk: boolean | null;
+  parsedLabel?: string;
+};
+
+function toUtcDays(iso: string): number {
+  const [y, m, d] = iso.split("-").map(Number);
+  return Date.UTC(y, (m ?? 1) - 1, d ?? 1) / 86_400_000;
+}
+
+function normalizeDate(raw: string, format: VerifyConfig["dateFormat"]): string | null {
+  const trimmed = raw.trim();
+  if (format === "M/D/YYYY") {
+    const m = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (!m) return null;
+    const [, mo, da, yr] = m;
+    return `${yr}-${mo.padStart(2, "0")}-${da.padStart(2, "0")}`;
+  }
+  const m = trimmed.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (!m) return null;
+  const [, yr, mo, da] = m;
+  return `${yr}-${mo.padStart(2, "0")}-${da.padStart(2, "0")}`;
+}
+
+export function todayISO(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
+    d.getDate()
+  ).padStart(2, "0")}`;
+}
+
+export function parseResultText(
+  configJson: string | null,
+  rawText: string,
+  todayIso: string
+): ParsedResult {
+  const firstLine = rawText.trim().split("\n")[0]?.slice(0, 120) ?? "";
+
+  if (!configJson) {
+    return { matched: true, display: firstLine, success: null, scoreValue: null, dateOk: null };
+  }
+
+  let config: VerifyConfig;
+  try {
+    config = JSON.parse(configJson);
+  } catch {
+    return { matched: true, display: firstLine, success: null, scoreValue: null, dateOk: null };
+  }
+
+  let match: RegExpMatchArray | null;
+  try {
+    match = rawText.match(new RegExp(config.regex, config.flags ?? "i"));
+  } catch {
+    match = null;
+  }
+
+  if (!match || !match.groups) {
+    return { matched: false, display: firstLine, success: null, scoreValue: null, dateOk: null };
+  }
+
+  let dateOk: boolean | null = null;
+  let parsedLabel: string | undefined;
+
+  if (config.numberGroup && config.epochDate && config.epochNumber != null) {
+    const raw = match.groups[config.numberGroup]?.replace(/,/g, "");
+    const num = raw ? parseInt(raw, 10) : NaN;
+    const expected = config.epochNumber + (toUtcDays(todayIso) - toUtcDays(config.epochDate));
+    dateOk = Number.isFinite(num) && num === expected;
+    parsedLabel = raw ? `#${raw}` : undefined;
+  } else if (config.dateGroup) {
+    const raw = match.groups[config.dateGroup];
+    if (raw) {
+      const normalized = normalizeDate(raw, config.dateFormat ?? "YYYY-MM-DD");
+      dateOk = normalized === todayIso;
+      parsedLabel = raw;
+    }
+  }
+
+  let success: boolean | null = null;
+  let scoreValue: number | null = null;
+  let display = firstLine;
+
+  if (config.scoreGroup) {
+    const raw = match.groups[config.scoreGroup];
+    if (raw != null) {
+      if (config.failToken && raw.trim().toUpperCase() === config.failToken.toUpperCase()) {
+        success = false;
+        scoreValue = (config.maxScore ?? 6) + 1;
+        display = `${config.failToken}/${config.maxScore ?? "?"}`;
+      } else {
+        const n = parseInt(raw, 10);
+        success = true;
+        scoreValue = Number.isFinite(n) ? n : null;
+        display = `${raw}/${config.maxScore ?? "?"}`;
+      }
+    }
+  }
+
+  return { matched: true, display, success, scoreValue, dateOk, parsedLabel };
+}

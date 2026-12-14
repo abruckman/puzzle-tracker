@@ -1,0 +1,123 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  username     String   @unique
+  displayName  String
+  passwordHash String
+  inviteCode   String   @unique
+  createdAt    DateTime @default(now())
+
+  sessions     Session[]
+  userPuzzles  UserPuzzle[]
+  results      Result[]
+  emojiReacts  EmojiReaction[]
+  comments     Comment[]
+  puzzlesAdded Puzzle[]        @relation("PuzzleCreator")
+
+  friendshipsA Friendship[] @relation("FriendA")
+  friendshipsB Friendship[] @relation("FriendB")
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+
+model Friendship {
+  id        String   @id @default(cuid())
+  userAId   String
+  userBId   String
+  userA     User     @relation("FriendA", fields: [userAId], references: [id], onDelete: Cascade)
+  userB     User     @relation("FriendB", fields: [userBId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userAId, userBId])
+}
+
+// A puzzle "type" — a global catalog entry. Theoretically unlimited puzzles
+// can be added here (Wordle, Connections, a custom one a user defines, etc).
+model Puzzle {
+  id            String   @id @default(cuid())
+  slug          String   @unique
+  name          String
+  url           String
+  emoji         String
+  color         String
+  // JSON-encoded VerifyConfig (see src/lib/verify.ts). Null = no verification.
+  verifyConfig  String?
+  createdById   String?
+  createdBy     User?    @relation("PuzzleCreator", fields: [createdById], references: [id])
+  createdAt     DateTime @default(now())
+
+  userPuzzles UserPuzzle[]
+  results     Result[]
+}
+
+// A puzzle a given user has added to their own feed, with its position.
+model UserPuzzle {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  puzzleId  String
+  puzzle    Puzzle   @relation(fields: [puzzleId], references: [id], onDelete: Cascade)
+  order     Int
+  addedAt   DateTime @default(now())
+
+  @@unique([userId, puzzleId])
+}
+
+model Result {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  puzzleId    String
+  puzzle      Puzzle   @relation(fields: [puzzleId], references: [id], onDelete: Cascade)
+  // Calendar day (YYYY-MM-DD) this result is logged against.
+  puzzleDate  String
+  rawText     String
+  display     String
+  // Lower is better; used to rank "best result". Null if not derivable.
+  scoreValue  Int?
+  success     Boolean
+  verified    Boolean
+  createdAt   DateTime @default(now())
+
+  emojiReacts EmojiReaction[]
+  comments    Comment[]
+
+  @@unique([userId, puzzleId, puzzleDate])
+}
+
+model EmojiReaction {
+  id        String   @id @default(cuid())
+  resultId  String
+  result    Result   @relation(fields: [resultId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emoji     String
+  createdAt DateTime @default(now())
+
+  @@unique([resultId, userId, emoji])
+}
+
+model Comment {
+  id        String   @id @default(cuid())
+  resultId  String
+  result    Result   @relation(fields: [resultId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  text      String
+  createdAt DateTime @default(now())
+}
